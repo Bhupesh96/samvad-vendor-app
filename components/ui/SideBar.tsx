@@ -38,7 +38,13 @@ const SideBar = ({ navigation }) => {
 
     // State for Custom Logout Alert
     const [logoutAlertVisible, setLogoutAlertVisible] = useState(false);
-
+    const isAssignedCampaigns = pathname.includes('assigned-campaigns');
+    const isAssignFieldAgent = pathname.includes('assign-field-agent');
+    const [isCampaignMenuOpen, setIsCampaignMenuOpen] = useState(isAssignedCampaigns || isAssignFieldAgent);
+    const toggleCampaignMenu = () => {
+        LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+        setIsCampaignMenuOpen(!isCampaignMenuOpen);
+    };
     useEffect(() => {
         const fetchVendorInfo = async () => {
             try {
@@ -180,6 +186,45 @@ const SideBar = ({ navigation }) => {
                             >
                                 <View style={[styles.subMenuDot, isManageAgents && styles.activeSubMenuDot]} />
                                 <Text style={[styles.subMenuText, isManageAgents && styles.activeSubMenuText]}>Manage Field Agents</Text>
+                            </TouchableOpacity>
+                        </View>
+                    )}
+                </View>
+                {/* --- CAMPAIGNS EXPANDABLE MENU --- */}
+                <View style={styles.expandableContainer}>
+                    <TouchableOpacity
+                        style={[styles.expandableHeader, isCampaignMenuOpen && styles.expandableHeaderActive]}
+                        activeOpacity={0.7}
+                        onPress={toggleCampaignMenu}
+                    >
+                        <View style={[styles.mainMenuIconContainer, isCampaignMenuOpen && styles.mainMenuIconContainerActive]}>
+                            <Ionicons name="megaphone-outline" size={20} color={isCampaignMenuOpen ? "#6366F1" : "#64748B"} />
+                        </View>
+                        <View style={styles.expandableTextContent}>
+                            <Text style={[styles.expandableTitle, isCampaignMenuOpen && styles.activeText]}>View Assigned Campaigns</Text>
+                            <Text style={styles.expandableSubtitle}>Manage tenders and assignments</Text>
+                        </View>
+                        <Ionicons name={isCampaignMenuOpen ? "chevron-up" : "chevron-down"} size={18} color={isCampaignMenuOpen ? "#6366F1" : "#94A3B8"} />
+                    </TouchableOpacity>
+
+                    {isCampaignMenuOpen && (
+                        <View style={styles.subMenuContainer}>
+                            <View style={styles.subMenuTrack} />
+
+                            <TouchableOpacity
+                                style={[styles.subMenuItem, isAssignedCampaigns && styles.activeSubMenuItem]}
+                                onPress={() => navigateTo('/(dashboard)/assigned-campaigns')}
+                            >
+                                <View style={[styles.subMenuDot, isAssignedCampaigns && styles.activeSubMenuDot]} />
+                                <Text style={[styles.subMenuText, isAssignedCampaigns && styles.activeSubMenuText]}>Assigned Campaigns</Text>
+                            </TouchableOpacity>
+
+                            <TouchableOpacity
+                                style={[styles.subMenuItem, isAssignFieldAgent && styles.activeSubMenuItem]}
+                                onPress={() => navigateTo('/(dashboard)/assign-field-agent')}
+                            >
+                                <View style={[styles.subMenuDot, isAssignFieldAgent && styles.activeSubMenuDot]} />
+                                <Text style={[styles.subMenuText, isAssignFieldAgent && styles.activeSubMenuText]}>Assign To FieldAgent</Text>
                             </TouchableOpacity>
                         </View>
                     )}

@@ -1,26 +1,18 @@
 // app/(dashboard)/manage-agents.tsx
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import {
-    View,
-    Text,
-    StyleSheet,
-    FlatList,
-    TouchableOpacity,
-    ActivityIndicator,
-    RefreshControl,
-    Animated,
-    Platform
+    View, Text, StyleSheet, FlatList, TouchableOpacity,
+    ActivityIndicator, RefreshControl, Animated, Platform
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { StatusBar } from 'expo-status-bar'; // <-- FIXED: Added the missing import
+import { StatusBar } from 'expo-status-bar';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { useRouter } from 'expo-router';
+import { useRouter, useFocusEffect } from 'expo-router'; // <-- Added useFocusEffect
 
 import Header from '../../components/ui/Header';
 import CustomAlert from '../../components/ui/CustomAlert';
 import { getVendorAgentsAPI, updateAgentAPI } from '../../api/agentService';
 
-// --- CUSTOM PREMIUM TOGGLE COMPONENT ---
 const PremiumToggle = ({ isActive, onToggle }) => {
     const [animation] = useState(new Animated.Value(isActive ? 1 : 0));
 
@@ -28,14 +20,14 @@ const PremiumToggle = ({ isActive, onToggle }) => {
         Animated.spring(animation, {
             toValue: isActive ? 1 : 0,
             useNativeDriver: false,
-            friction: 8,
-            tension: 50
+            friction: 10,
+            tension: 40
         }).start();
     }, [isActive]);
 
     const translateX = animation.interpolate({
         inputRange: [0, 1],
-        outputRange: [2, 22]
+        outputRange: [2, 18]
     });
 
     const backgroundColor = animation.interpolate({
@@ -57,30 +49,22 @@ const AgentCard = ({ agent, index, onEdit, onToggleStatus }) => {
 
     return (
         <View style={styles.card}>
-            <View style={styles.cardTopBar}>
-                <View style={styles.indexBadge}>
-                    <Text style={styles.indexText}>{index + 1 < 10 ? `0${index + 1}` : index + 1}</Text>
-                </View>
-                <TouchableOpacity style={styles.premiumEditBtn} onPress={() => onEdit(agent)}>
+            <View style={styles.cardTop}>
+                <Text style={styles.indexText}>AGENT #{index + 1 < 10 ? `0${index + 1}` : index + 1}</Text>
 
-                    <Text style={styles.premiumEditText}>UPDATE</Text>
+                <TouchableOpacity style={styles.updateBtn} onPress={() => onEdit(agent)}>
+                    <Text style={styles.updateBtnText}>UPDATE</Text>
                 </TouchableOpacity>
             </View>
 
-            <View style={styles.mainContent}>
-                <View style={styles.avatarPlaceholder}>
-                    <Text style={styles.avatarInitial}>{agent.name.charAt(0)}</Text>
-                </View>
-                <View style={styles.nameContainer}>
+            <View style={styles.mainRow}>
+                <View style={styles.avatar}><Text style={styles.avText}>{agent.name.charAt(0)}</Text></View>
+                <View style={{ flex: 1, marginLeft: 12 }}>
                     <Text style={styles.agentName}>{agent.name}</Text>
-                    <View style={styles.roleTag}>
-                        <Text style={styles.roleText}>FIELD AGENT</Text>
-                    </View>
+                    <Text style={styles.agentNum}>{agent.number}</Text>
                 </View>
-                <PremiumToggle
-                    isActive={agent.status === 1}
-                    onToggle={() => onToggleStatus(agent)}
-                />
+
+                <PremiumToggle isActive={agent.status === 1} onToggle={() => onToggleStatus(agent)} />
             </View>
 
             <View style={styles.premiumDivider} />
@@ -91,15 +75,19 @@ const AgentCard = ({ agent, index, onEdit, onToggleStatus }) => {
                     <Text style={styles.footerValue}>{agent.number}</Text>
                 </View>
 
-                <View style={[styles.footerItem, styles.passwordContainer]}>
+                <TouchableOpacity
+                    style={[styles.footerItem, styles.passwordContainer]}
+                    onPress={() => setShowPass(!showPass)}
+                    activeOpacity={0.6}
+                >
                     <Ionicons name="lock-closed" size={14} color="#94A3B8" />
                     <Text style={styles.footerValue}>
                         {showPass ? agent.password : '••••••••'}
                     </Text>
-                    <TouchableOpacity onPress={() => setShowPass(!showPass)} style={styles.eyeIconWrap}>
+                    <View style={styles.eyeIconWrap}>
                         <Ionicons name={showPass ? "eye-off" : "eye"} size={16} color="#6366F1" />
-                    </TouchableOpacity>
-                </View>
+                    </View>
+                </TouchableOpacity>
             </View>
         </View>
     );
@@ -110,7 +98,10 @@ export default function ManageAgentsScreen() {
     const [agents, setAgents] = useState([]);
     const [loading, setLoading] = useState(true);
     const [refreshing, setRefreshing] = useState(false);
-    const [alert, setAlert] = useState({ visible: false, title: '', message: '', type: 'info' });
+
+    const [alert, setAlert] = useState({
+        visible: false, title: '', message: '', type: 'info', onConfirm: null, showCancel: false
+    });
 
     const fetchAgents = async () => {
         try {
@@ -121,14 +112,43 @@ export default function ManageAgentsScreen() {
                 if (ok) setAgents(data.data);
             }
         } catch (e) {
-            setAlert({ visible: true, title: 'Sync Error', message: 'Unable to fetch team data.', type: 'error' });
+            setAlert({ visible: true, title: 'Sync Error', message: 'Unable to fetch data.', type: 'error', showCancel: false, onConfirm: null });
         } finally {
             setLoading(false);
             setRefreshing(false);
         }
     };
 
-    useEffect(() => { fetchAgents(); }, []);
+    // FIX: useFocusEffect automatically refreshes the list when returning from the update screen!
+    useFocusEffect(
+        useCallback(() => {
+            fetchAgents();
+        }, [])
+    );
+
+    const confirmUpdateRedirect = (agent) => {
+        setAlert({
+            visible: true,
+            title: 'Update Agent?',
+            message: `Do you want to edit details for ${agent.name}?`,
+            type: 'info',
+            showCancel: true,
+            onConfirm: () => {
+                setAlert({ ...alert, visible: false });
+
+                router.push({
+                    pathname: '/(dashboard)/create-agent',
+                    params: {
+                        agentId: agent.id,
+                        agentName: agent.name,
+                        agentNumber: agent.number,
+                        agentPass: agent.password,
+                        isEdit: 'true'
+                    }
+                });
+            }
+        });
+    };
 
     const handleToggleStatus = async (agent) => {
         const newStatus = agent.status === 1 ? 0 : 1;
@@ -136,51 +156,38 @@ export default function ManageAgentsScreen() {
             const { ok } = await updateAgentAPI(agent.id, { ...agent, status: newStatus });
             if (ok) fetchAgents();
         } catch (e) {
-            setAlert({ visible: true, title: 'Error', message: 'Status update failed.', type: 'error' });
+            setAlert({ visible: true, title: 'Error', message: 'Update failed.', type: 'error', showCancel: false, onConfirm: null });
         }
-    };
-
-    const handleEdit = (agent) => {
-        router.push({
-            pathname: '/(dashboard)/edit-agent',
-            params: { agentData: JSON.stringify(agent) }
-        });
     };
 
     return (
         <View style={styles.container}>
             <StatusBar style="light" />
             <Header title="Team Management" />
+
             <CustomAlert
                 visible={alert.visible}
                 title={alert.title}
                 message={alert.message}
                 type={alert.type}
-                onClose={() => setAlert({ ...alert, visible: false })}
+                showCancel={alert.showCancel}
+                onCancel={() => setAlert({ ...alert, visible: false })}
+                onClose={alert.onConfirm ? alert.onConfirm : () => setAlert({ ...alert, visible: false })}
             />
 
             {loading ? (
-                <View style={styles.center}>
-                    <ActivityIndicator size="large" color="#003366" />
-                    <Text style={styles.loadingText}>Synchronizing Team...</Text>
-                </View>
+                <View style={styles.center}><ActivityIndicator size="large" color="#003366" /></View>
             ) : (
                 <FlatList
                     data={agents}
                     keyExtractor={(item) => item.id.toString()}
                     contentContainerStyle={styles.listContainer}
-                    showsVerticalScrollIndicator={false}
-                    refreshControl={
-                        <RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); fetchAgents(); }} tintColor="#003366" />
-                    }
-                    ListHeaderComponent={
-                        <Text style={styles.listHeader}>ACTIVE FIELD STAFF ({agents.length})</Text>
-                    }
+                    refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); fetchAgents(); }} />}
                     renderItem={({ item, index }) => (
                         <AgentCard
                             agent={item}
                             index={index}
-                            onEdit={handleEdit}
+                            onEdit={confirmUpdateRedirect}
                             onToggleStatus={handleToggleStatus}
                         />
                     )}
@@ -193,38 +200,22 @@ export default function ManageAgentsScreen() {
 const styles = StyleSheet.create({
     container: { flex: 1, backgroundColor: '#F1F5F9' },
     center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-    loadingText: { marginTop: 12, color: '#64748B', fontWeight: '600', fontSize: 13 },
-    listContainer: { padding: 20, paddingBottom: 120 },
-    listHeader: { fontSize: 12, fontWeight: '800', color: '#94A3B8', letterSpacing: 1.5, marginBottom: 15 },
+    listContainer: { padding: 20, paddingBottom: 100 },
+    card: { backgroundColor: '#FFF', borderRadius: 15, padding: 15, marginBottom: 15, elevation: 2 },
+    cardTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 },
+    indexText: { fontSize: 10, fontWeight: '800', color: '#94A3B8', letterSpacing: 1 },
 
-    card: {
-        backgroundColor: '#FFFFFF',
-        borderRadius: 20,
-        padding: 16,
-        marginBottom: 16,
-        borderWidth: 1,
-        borderColor: 'rgba(226, 232, 240, 0.8)',
-        ...Platform.select({
-            ios: { shadowColor: '#64748B', shadowOffset: { width: 0, height: 10 }, shadowOpacity: 0.08, shadowRadius: 15 },
-            android: { elevation: 4 }
-        })
-    },
-    cardTopBar: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 15 },
-    indexBadge: { backgroundColor: '#F8FAFC', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8, borderWidth: 1, borderColor: '#E2E8F0' },
-    indexText: { fontSize: 11, fontWeight: '800', color: '#94A3B8' },
-    premiumEditBtn: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#EEF2FF', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8 },
-    premiumEditText: { marginLeft: 5, fontSize: 10, fontWeight: '900', color: '#6366F1', letterSpacing: 0.5 },
+    updateBtn: { backgroundColor: '#F8FAFC', paddingHorizontal: 14, paddingVertical: 6, borderRadius: 6, borderWidth: 1, borderColor: '#6366F1' },
+    updateBtnText: { color: '#6366F1', fontSize: 11, fontWeight: '800', letterSpacing: 0.5 },
 
-    mainContent: { flexDirection: 'row', alignItems: 'center' },
-    avatarPlaceholder: { width: 48, height: 48, borderRadius: 14, backgroundColor: '#003366', justifyContent: 'center', alignItems: 'center' },
-    avatarInitial: { color: '#FFF', fontSize: 18, fontWeight: 'bold' },
-    nameContainer: { flex: 1, marginLeft: 15 },
-    agentName: { fontSize: 17, fontWeight: '800', color: '#1E293B', marginBottom: 2 },
-    roleTag: { alignSelf: 'flex-start', backgroundColor: '#F1F5F9', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4 },
-    roleText: { fontSize: 9, fontWeight: '700', color: '#64748B' },
+    mainRow: { flexDirection: 'row', alignItems: 'center' },
+    avatar: { width: 40, height: 40, borderRadius: 20, backgroundColor: '#003366', justifyContent: 'center', alignItems: 'center' },
+    avText: { color: '#FFF', fontWeight: 'bold' },
+    agentName: { fontSize: 16, fontWeight: '700', color: '#1E293B' },
+    agentNum: { fontSize: 13, color: '#64748B' },
 
-    toggleTrack: { width: 48, height: 26, borderRadius: 13, padding: 2, justifyContent: 'center' },
-    toggleThumb: { width: 22, height: 22, borderRadius: 11, backgroundColor: '#FFF', elevation: 2, shadowColor: '#000', shadowOpacity: 0.1, shadowRadius: 2, shadowOffset: { width: 0, height: 1 } },
+    toggleTrack: { width: 40, height: 22, borderRadius: 11, padding: 2 },
+    toggleThumb: { width: 18, height: 18, borderRadius: 9, backgroundColor: '#FFF' },
 
     premiumDivider: { height: 1, backgroundColor: '#F1F5F9', marginVertical: 16 },
 

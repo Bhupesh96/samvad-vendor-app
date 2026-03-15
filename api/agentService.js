@@ -51,3 +51,4 @@ export const updateAgentAPI = async (agent_id, updateData) => {
         return { ok: response.ok, data };
     } catch (error) { throw error; }
 };
+
