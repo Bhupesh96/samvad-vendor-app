@@ -1,35 +1,34 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import React, { useEffect, useState } from "react"; // <-- Added useEffect
+import React, { useEffect, useState } from "react";
 import {
-    ActivityIndicator,
-    KeyboardAvoidingView,
-    Platform,
-    ScrollView,
-    StyleSheet,
-    Text,
-    TextInput,
-    TouchableOpacity,
-    View,
+  ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
 } from "react-native";
-import { loginVendorAPI } from "../api/authService";
 
+// ✅ Import both login APIs
+import { loginAgentAPI, loginVendorAPI } from "../api/authService";
 import CustomAlert from "../components/ui/CustomAlert";
 
 const LoginScreen = () => {
   const router = useRouter();
 
-  // <-- NEW: State to hold the UI while checking local storage
   const [isChecking, setIsChecking] = useState(true);
 
-  const [loginMethod, setLoginMethod] = useState("password");
-  const [language, setLanguage] = useState("EN");
+  // ✅ NEW: Replaced loginMethod with userRole
+  const [userRole, setUserRole] = useState("vendor"); // "vendor" or "agent"
 
+  const [language, setLanguage] = useState("EN");
   const [contact, setContact] = useState("");
   const [password, setPassword] = useState("");
-  const [mobile, setMobile] = useState("");
-
   const [isLoading, setIsLoading] = useState(false);
 
   const [alertConfig, setAlertConfig] = useState({
@@ -40,23 +39,19 @@ const LoginScreen = () => {
     onConfirm: null,
   });
 
-  // <-- NEW: Check for an existing session when the app opens
   useEffect(() => {
     const checkExistingSession = async () => {
       try {
         const token = await AsyncStorage.getItem("userToken");
         if (token) {
-          // If a token exists, skip the login screen completely!
           router.replace("/(dashboard)");
         } else {
-          // No token found, reveal the login form
           setIsChecking(false);
         }
       } catch (error) {
         setIsChecking(false);
       }
     };
-
     checkExistingSession();
   }, []);
 
@@ -77,51 +72,62 @@ const LoginScreen = () => {
   };
 
   const handleLogin = async () => {
-    if (loginMethod === "password") {
-      if (!contact || !password) {
-        triggerAlert(
-          "Validation Error",
-          "Please enter both Contact Number and Password.",
-          "warning",
-        );
-        return;
+    if (!contact || !password) {
+      triggerAlert(
+        "Validation Error",
+        "Please enter both Contact Number and Password.",
+        "warning",
+      );
+      return;
+    }
+
+    setIsLoading(true);
+
+    try {
+      let ok, data;
+
+      // ✅ Check which role the user selected and call the correct API
+      if (userRole === "vendor") {
+        ({ ok, data } = await loginVendorAPI(contact, password));
+      } else {
+        ({ ok, data } = await loginAgentAPI(contact, password));
       }
 
-      setIsLoading(true);
+      if (ok && data.success) {
+        // Save the token
+        await AsyncStorage.setItem("userToken", data.token);
 
-      try {
-        const { ok, data } = await loginVendorAPI(contact, password);
-
-        if (ok && data.success) {
-          await AsyncStorage.setItem("userToken", data.token);
+        // Save the specific user info based on role
+        if (userRole === "vendor") {
           await AsyncStorage.setItem("vendorInfo", JSON.stringify(data.vendor));
-
-          triggerAlert("Welcome", data.message, "success", () => {
-            router.replace("/(dashboard)");
-          });
+          await AsyncStorage.setItem("userRole", "vendor");
         } else {
-          triggerAlert(
-            "Login Failed",
-            data.message || "Invalid credentials.",
-            "error",
-          );
+          await AsyncStorage.setItem("agentInfo", JSON.stringify(data.agent));
+          await AsyncStorage.setItem("userRole", "field_agent");
         }
-      } catch (error) {
+
+        triggerAlert("Welcome", data.message, "success", () => {
+          // Eventually, you might route agents to a different dashboard folder!
+          router.replace("/(dashboard)");
+        });
+      } else {
         triggerAlert(
-          "Network Error",
-          "Unable to connect to the server. Please check your internet connection.",
+          "Login Failed",
+          data.message || "Invalid credentials.",
           "error",
         );
-      } finally {
-        setIsLoading(false);
       }
-    } else {
-      triggerAlert("Coming Soon", "OTP login will be integrated soon.", "info");
+    } catch (error) {
+      triggerAlert(
+        "Network Error",
+        "Unable to connect to the server. Please check your internet connection.",
+        "error",
+      );
+    } finally {
+      setIsLoading(false);
     }
   };
 
-  // <-- NEW: Show a loading spinner while checking for the token,
-  // so the user doesn't see a flash of the login screen.
   if (isChecking) {
     return (
       <View
@@ -187,74 +193,55 @@ const LoginScreen = () => {
 
         {/* Form Section */}
         <View style={styles.formCard}>
+          {/* ✅ Role Toggle Tabs */}
           <View style={styles.tabContainer}>
             <TouchableOpacity
-              style={[
-                styles.tab,
-                loginMethod === "password" && styles.activeTab,
-              ]}
-              onPress={() => setLoginMethod("password")}
+              style={[styles.tab, userRole === "vendor" && styles.activeTab]}
+              onPress={() => setUserRole("vendor")}
             >
               <Text
                 style={[
                   styles.tabText,
-                  loginMethod === "password" && styles.activeTabText,
+                  userRole === "vendor" && styles.activeTabText,
                 ]}
               >
-                Password
+                Vendor
               </Text>
             </TouchableOpacity>
             <TouchableOpacity
-              style={[styles.tab, loginMethod === "otp" && styles.activeTab]}
-              onPress={() => setLoginMethod("otp")}
+              style={[styles.tab, userRole === "agent" && styles.activeTab]}
+              onPress={() => setUserRole("agent")}
             >
               <Text
                 style={[
                   styles.tabText,
-                  loginMethod === "otp" && styles.activeTabText,
+                  userRole === "agent" && styles.activeTabText,
                 ]}
               >
-                OTP
+                Field Agent
               </Text>
             </TouchableOpacity>
           </View>
 
-          {loginMethod === "password" ? (
-            <>
-              <Text style={styles.label}>Registered Contact Number</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="Enter Contact Number"
-                value={contact}
-                onChangeText={setContact}
-                keyboardType="phone-pad"
-                autoCapitalize="none"
-              />
-              <Text style={styles.label}>Password</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="••••••••"
-                value={password}
-                onChangeText={setPassword}
-                secureTextEntry
-              />
-              <TouchableOpacity style={styles.forgotPass}>
-                <Text style={styles.forgotPassText}>Forgot Password?</Text>
-              </TouchableOpacity>
-            </>
-          ) : (
-            <>
-              <Text style={styles.label}>Registered Mobile Number</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="+91"
-                value={mobile}
-                onChangeText={setMobile}
-                keyboardType="phone-pad"
-                maxLength={10}
-              />
-            </>
-          )}
+          {/* ✅ Inputs (No more OTP logic) */}
+          <Text style={styles.label}>Registered Contact Number</Text>
+          <TextInput
+            style={styles.input}
+            placeholder="Enter Contact Number"
+            value={contact}
+            onChangeText={setContact}
+            keyboardType="phone-pad"
+            autoCapitalize="none"
+          />
+
+          <Text style={styles.label}>Password</Text>
+          <TextInput
+            style={styles.input}
+            placeholder="••••••••"
+            value={password}
+            onChangeText={setPassword}
+            secureTextEntry
+          />
 
           {/* Action Button */}
           <TouchableOpacity
@@ -265,9 +252,7 @@ const LoginScreen = () => {
             {isLoading ? (
               <ActivityIndicator color="#FFF" size="small" />
             ) : (
-              <Text style={styles.loginButtonText}>
-                {loginMethod === "password" ? "SECURE LOGIN" : "GET OTP"}
-              </Text>
+              <Text style={styles.loginButtonText}>SECURE LOGIN</Text>
             )}
           </TouchableOpacity>
         </View>
@@ -369,8 +354,6 @@ const styles = StyleSheet.create({
     backgroundColor: "#F8FAFC",
     color: "#0F172A",
   },
-  forgotPass: { alignSelf: "flex-end", marginBottom: 20 },
-  forgotPassText: { color: "#0284C7", fontWeight: "600", fontSize: 13 },
   loginButton: {
     backgroundColor: "#003366",
     padding: 16,
